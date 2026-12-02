@@ -29,13 +29,13 @@ Input → Game Core (state: terrain, tanks, projectile)
 | 3 | 2 | Bresenham | `algo/lines.py` | كل خط مستقيم | 🟢 |
 | 4 | 3 | Midpoint Circle | `algo/circles.py` | الانفجار + القمر | 🟢 |
 | 5 | 3 | Midpoint Ellipse | `algo/circles.py` | ظل الدبابة + HUD | 🟢 |
-| 6 | 4 | Cubic Hermite | `algo/curves.py` | توليد التضاريس | ⬜ |
-| 7 | 5 | Scan-line fill | `algo/fill.py` | التضاريس + الـ refill | ⬜ |
-| 8 | 5 | Gradient | `algo/fill.py` | السما + التربة | ⬜ |
+| 6 | 4 | Cubic Hermite | `algo/curves.py` | توليد التضاريس | 🟢 |
+| 7 | 5 | Scan-line fill | `algo/fill.py` | التضاريس + الـ refill | 🟢 |
+| 8 | 5 | Gradient | `algo/fill.py` | السما + التربة | 🟢 |
 | 9 | 6 | Point clipping | `core/canvas.py` | حدود الشاشة | 🟡 |
 | 10 | 7 | Rotate / Translate | `core/util.py` | المدفع + الاهتزاز | 🟡 |
-| 11 | 4 | Bezier (stretch) | `algo/curves.py` | الصاروخ الموجّه | ⬜ |
-| 12 | 5 | Flood fill (stretch) | `algo/fill.py` | سلاح المياه | ⬜ |
+| 11 | 4 | Bezier (stretch) | `algo/curves.py` | الصاروخ الموجّه | 🟢 |
+| 12 | 5 | Flood fill (stretch) | `algo/fill.py` | سلاح المياه | 🟢 |
 
 ## 4. تفاصيل كل خوارزمية
 
@@ -74,6 +74,37 @@ Input → Game Core (state: terrain, tanks, projectile)
 - **التعقيد:** $O(r)$ (مع تكلفة إضافية لحساب الدوال المثلثية).
 - **في اللعبة:** للمقارنة المعملية في شاشة الـ Lab فقط.
 - **كتبها:** Task 1
+
+### 4.7 — Cubic Hermite & Cardinal Spline (hermite & cardinal) — Ch4
+- **الفكرة:** توليد منحنى تكعيبي متصل $C^1$ باستخدام دوال أساس هيرميت الأربعة ومماسات Catmull-Rom المركزية.
+- **التعقيد:** $O(N \cdot \text{steps})$
+- **في اللعبة:** توليد تضاريس الجبال والتلال الطبيعية الناعمة بدقة عبر نقاط التحكم.
+- **كتبها:** Task 2
+
+### 4.8 — Scan-line Polygon Fill (fill_polygon) — Ch5
+- **الفكرة:** إيجاد تقاطعات حواف المضلع مع خطوط المسح الأفقية، وترتيبها، وملء المسافات الزوجية/الفردية بـ `hline`.
+- **التعقيد:** $O(E \log E + \text{height} \cdot I \log I)$
+- **في اللعبة:** التعبئة الهندسية للمضلعات والتضاريس المغلقة.
+- **كتبها:** Task 2
+
+### 4.9 — Vertical Gradient (vertical_gradient) — Ch5
+- **الفكرة:** استيفاء خطي (Gouraud 1D) بين لونين سطر بسطر عبر عرض الشاشة.
+- **التعقيد:** $O(\Delta y)$
+- **في اللعبة:** تدرج طبقات التربة وتدرج الشاشات.
+- **كتبها:** Task 2
+
+### 4.10 — Bezier Curve (bezier) — Ch4
+- **الفكرة:** منحنى بيزييه التربيعي عبر 3 نقاط تحكم باستخدام كثيرات حدود بيرنشتاين.
+- **التعقيد:** $O(\text{steps})$
+- **في اللعبة:** مسار الصاروخ الموجه وخطوط الحركة.
+- **كتبها:** Task 2
+
+### 4.11 — Flood Fill & Cohen-Sutherland (flood_fill & clip_line) — Ch5/Ch6
+- **الفكرة:** تعبئة متصلة بـ Stack لمنع الـ Recursion، وقص الخطوط بأكواد المناطق الرباعية (Outcodes).
+- **التعقيد:** $O(W \cdot H)$ لـ Flood fill، و $O(1)$ لـ Cohen-Sutherland.
+- **في اللعبة:** ملء المناطق المتصلة وقص أشعة القذائف على حدود الشاشة.
+- **كتبها:** Task 2
+
 
 ## 5. مقارنة الأداء (Algorithms Lab)
 
