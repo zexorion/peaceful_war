@@ -3,6 +3,7 @@
 import math
 
 import config as C
+from algo.circles import ellipse_midpoint
 from algo.lines import line_bresenham
 from core.util import clamp, rotate_about
 
@@ -72,6 +73,9 @@ class Tank:
 
         x = int(self.x + ox)
         y = int(self.y + oy)
+
+        # Shadow under the tank using Midpoint Ellipse (Task 1)
+        ellipse_midpoint(cv, x, y, 14, 3, (16, 12, 20))
 
         # Tracks & wheels
         cv.rect(x - 11, y - 5, 22, 5, C.TRACK)

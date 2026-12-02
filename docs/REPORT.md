@@ -105,6 +105,12 @@ Input → Game Core (state: terrain, tanks, projectile)
 - **في اللعبة:** ملء المناطق المتصلة وقص أشعة القذائف على حدود الشاشة.
 - **كتبها:** Task 2
 
+### 4.12 — UI System & Panel Composition — Ch6 (Point Clipping & Alpha Blending)
+- **الفكرة:** رسم لوحات الواجهة وشاشات البداية والـ HUD والـ Lab باستخدام بكسلات الـ Canvas الصافية دون أي مكتبات خارجية، مع استخدام `blend_pixel` للشفافية و`line_bresenham` وحدود الصناديق.
+- **التعقيد:** O(W * H) لكل لوحة مع Clipping تلقائي عند أطراف الشاشة 640×360.
+- **في اللعبة:** شاشة البداية (TitleScreen)، شاشة التعليمات (HowToPlayScreen)، شاشة معمل المقارنة (LabScreen)، أشرطة الـ HP ومؤشر الرياح في الـ HUD، وقوائم التوقف والفوز.
+- **كتبها:** Task 4 (UI/UX & Delivery)
+
 
 ## 5. مقارنة الأداء (Algorithms Lab)
 
