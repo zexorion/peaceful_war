@@ -1,59 +1,40 @@
-"""Turn-based match state machine (MENU -> AIM -> FLYING -> BOOM -> AIM/OVER)."""
+"""Turn-based match state machine with trails, explosion sparks, laser flood-fill collapse, and popups."""
 
 import math
 import random
 
 import config as C
+from algo.circles import circle_midpoint, disc_midpoint
+from algo.fill import fill_polygon
 from algo.lines import line_bresenham
 from world.physics import advance_projectile, predict_trajectory
 from world.tank import Tank
 from world.weapons import fire, next_weapon
 
-try:
-    from algo.lines import line_dda_dotted as _line_dda_dotted
-except ImportError:
-    _line_dda_dotted = None
 
-try:
-    from algo.circles import circle_midpoint as _circle_midpoint
-    from algo.circles import disc_midpoint as _disc_midpoint
-except ImportError:
-    _circle_midpoint = None
-    _disc_midpoint = None
+class _Spark:
+    """Lightweight explosion debris/spark particle rendered on Canvas."""
 
+    __slots__ = ("x", "y", "vx", "vy", "life", "max_life", "color")
 
-def _draw_circle(cv, cx, cy, r, color):
-    """Draw circle outline using Task 1 midpoint circle or rect fallback."""
-    if _circle_midpoint is not None:
-        _circle_midpoint(cv, cx, cy, r, color)
-    elif r > 0:
-        x0, y0 = int(cx - r), int(cy - r)
-        x1, y1 = int(cx + r), int(cy + r)
-        cv.hline(x0, x1, y0, color)
-        cv.hline(x0, x1, y1, color)
-        cv.vline(x0, y0, y1, color)
-        cv.vline(x1, y0, y1, color)
+    def __init__(self, x, y, vx, vy, life, color):
+        self.x = float(x)
+        self.y = float(y)
+        self.vx = float(vx)
+        self.vy = float(vy)
+        self.life = life
+        self.max_life = max(1, life)
+        self.color = color
 
-
-def _draw_disc(cv, cx, cy, r, color):
-    """Draw filled circle using Task 1 midpoint disc or rect fallback."""
-    if _disc_midpoint is not None:
-        _disc_midpoint(cv, cx, cy, r, color)
-    else:
-        r = max(1, int(r))
-        cv.rect(int(cx - r), int(cy - r), r * 2, r * 2, color)
-
-
-def _draw_dotted_segment(cv, x0, y0, x1, y1, color):
-    """Draw dotted trajectory segment using Task 1 DDA or midpoint fallback."""
-    if _line_dda_dotted is not None:
-        _line_dda_dotted(cv, x0, y0, x1, y1, color, gap=C.AIM_PREVIEW_DOT_STEP)
-    else:
-        cv.set_pixel(int(x0), int(y0), color)
+    def step(self):
+        self.vy += C.GRAVITY * 0.75
+        self.x += self.vx
+        self.y += self.vy
+        self.life -= 1
 
 
 class GameState:
-    """Central game state machine owning tanks, turns, wind, projectile, and boom FX."""
+    """Central game state machine owning tanks, turns, projectiles, and FX."""
 
     PHASES = ("menu", "aim", "flying", "boom", "over")
 
@@ -63,6 +44,7 @@ class GameState:
         self.initial_seed = seed
         self.on_terrain_changed = on_terrain_changed
         self.rng = random.Random(seed)
+        self._recent_styles = [getattr(terrain, "style", None)]
 
         self.phase = initial_phase if initial_phase in self.PHASES else "menu"
         self.paused = False
@@ -72,25 +54,33 @@ class GameState:
         self.tanks = []
         self.projectile = None
         self.winner = None
+        self._tick = 0
 
         self._boom_center = None
+        self._boom_radius = C.EXPLOSION_RADIUS
         self._boom_timer = 0
         self._boom_max_frames = C.EXPLOSION_FRAMES
         self._laser_beam = None  # (x0, y0, x1, y1)
         self._shake = (0, 0)
+        self._sparks = []
+        self._popups = []  # [x, y, text, color, life, max_life]
 
         self._init_match_entities()
 
     def _init_match_entities(self):
-        """Spawn both tanks, reset wind, and clear transient effects."""
+        """Spawn both tanks and clear transient effects."""
         self.turn = 0
         self.total_turns = 1
+        self.wind = 0
         self.projectile = None
         self.winner = None
         self._boom_center = None
+        self._boom_radius = C.EXPLOSION_RADIUS
         self._boom_timer = 0
         self._laser_beam = None
         self._shake = (0, 0)
+        self._sparks.clear()
+        self._popups.clear()
         self.paused = False
 
         self.tanks = [
@@ -110,7 +100,6 @@ class GameState:
             ),
         ]
         self._sync_tanks()
-        self.wind = self.rng.randint(C.WIND_MIN, C.WIND_MAX)
 
     def _sync_tanks(self):
         """Snap tanks to current terrain heights."""
@@ -131,37 +120,98 @@ class GameState:
             self._shake = (0, 0)
 
     def reset_match(self):
-        """Restart the match cleanly and enter the aim phase."""
-        if hasattr(self.terrain, "__init__"):
-            # Re-generate fresh terrain heights if possible, preserving dimensions
-            fresh = type(self.terrain)(self.terrain.w, self.terrain.h, seed=self.initial_seed)
-            self.terrain.heights = list(fresh.heights)
-            if self.on_terrain_changed is not None:
-                self.on_terrain_changed()
+        """Restart the match cleanly with a fresh terrain seed and enter aim phase."""
+        prev_seed = getattr(self.terrain, "seed", self.initial_seed)
+        avoid = [s for s in self._recent_styles[-3:] if s is not None]
+        fresh = None
+        for attempt in range(28):
+            next_seed = self.rng.randint(1, 999999)
+            if next_seed == prev_seed:
+                next_seed += 1
+            candidate = type(self.terrain)(self.terrain.w, self.terrain.h, seed=next_seed)
+            fresh = candidate
+            cand_style = getattr(candidate, "style", None)
+            if cand_style is None:
+                break
+            # Prefer unseen style across recent matches; fallback to avoiding just previous after 20 tries
+            excluded = avoid if attempt < 20 else avoid[-1:]
+            if cand_style not in excluded:
+                break
+
+        self.terrain.seed = fresh.seed
+        if hasattr(fresh, "style"):
+            self.terrain.style = fresh.style
+            self._recent_styles.append(fresh.style)
+            if len(self._recent_styles) > 4:
+                self._recent_styles = self._recent_styles[-4:]
+        self.terrain.heights = list(fresh.heights)
+        if hasattr(self.terrain, "solid") and hasattr(fresh, "solid"):
+            self.terrain.solid[:] = fresh.solid
+        if self.on_terrain_changed is not None:
+            self.on_terrain_changed()
         self._init_match_entities()
         self.enter_phase("aim")
 
-    def trigger_laser(self, start, end, hit_tank_idx=None):
-        """Apply immediate laser hit and enter the boom display phase."""
+    def _spawn_sparks(self, cx, cy, count=18, colors=(C.BOOM_CORE, C.BOOM_MID, C.BOOM_OUTER)):
+        """Burst debris sparks radially from an impact point."""
+        for _ in range(count):
+            ang = self.rng.uniform(0.0, math.tau)
+            spd = self.rng.uniform(1.2, 4.4)
+            life = self.rng.randint(12, 24)
+            col = self.rng.choice(colors)
+            self._sparks.append(
+                _Spark(cx, cy, math.cos(ang) * spd, math.sin(ang) * spd - 1.4, life, col)
+            )
+
+    def _add_damage_popup(self, tank, dmg):
+        if dmg > 0:
+            self._popups.append([float(tank.x), float(tank.y - 24), f"-{dmg}", (255, 110, 96), 42, 42])
+
+    def trigger_laser(self, start, end, hit_tank_indices=None, hit_tank_idx=None):
+        """Cut terrain along laser beam, collapse floating islands via flood-fill, and apply damage."""
         self._laser_beam = (start[0], start[1], end[0], end[1])
         self._boom_center = end
         self._boom_timer = 0
         self._boom_max_frames = C.LASER_FRAMES
 
-        if hit_tank_idx is not None:
-            self.tanks[hit_tank_idx].take_damage(C.LASER_DAMAGE)
+        if hasattr(self.terrain, "cut_laser_and_collapse"):
+            self.terrain.cut_laser_and_collapse(
+                start[0], start[1], end[0], end[1], radius=C.LASER_CUT_RADIUS
+            )
+            self._sync_tanks()
+            if self.on_terrain_changed is not None:
+                self.on_terrain_changed()
 
+        targets = []
+        if hit_tank_indices:
+            targets.extend(hit_tank_indices)
+        elif hit_tank_idx is not None:
+            targets.append(hit_tank_idx)
+
+        for idx in targets:
+            tank = self.tanks[idx]
+            dealt = tank.take_damage(C.LASER_DAMAGE)
+            self._add_damage_popup(tank, dealt)
+
+        self._spawn_sparks(end[0], end[1], count=14, colors=(C.LASER_CORE, C.LASER_COLOR, C.BOOM_CORE))
         self.enter_phase("boom")
 
-    def _trigger_explosion(self, cx, cy):
-        """Carve terrain crater, deal radial splash damage, and start boom FX."""
+    def _trigger_explosion(self, cx, cy, kind="shell"):
+        """Carve terrain crater, spawn sparks, deal radial splash damage, and start boom FX."""
+        radius = C.ROCKET_RADIUS if kind == "rocket" else C.EXPLOSION_RADIUS
+        max_dmg = C.MAX_ROCKET_DAMAGE if kind == "rocket" else C.MAX_SHELL_DAMAGE
+
         self._laser_beam = None
         self._boom_center = (int(cx), int(cy))
+        self._boom_radius = radius
         self._boom_timer = 0
         self._boom_max_frames = C.EXPLOSION_FRAMES
 
         if hasattr(self.terrain, "carve"):
-            self.terrain.carve(int(cx), int(cy), C.EXPLOSION_RADIUS)
+            self.terrain.carve(int(cx), int(cy), radius)
+            if hasattr(self.terrain, "settle_floating_islands"):
+                self.terrain.settle_floating_islands()
+                self.terrain._refresh_heights(0, self.terrain.w - 1)
             self._sync_tanks()
             if self.on_terrain_changed is not None:
                 self.on_terrain_changed()
@@ -170,14 +220,16 @@ class GameState:
             if not tank.alive:
                 continue
             dist = math.hypot(tank.x - cx, (tank.y - 6) - cy)
-            if dist < C.EXPLOSION_RADIUS:
-                dmg = C.MAX_SHELL_DAMAGE * (1.0 - dist / C.EXPLOSION_RADIUS)
-                tank.take_damage(dmg)
+            if dist < radius:
+                dmg = max_dmg * (1.0 - dist / radius)
+                dealt = tank.take_damage(dmg)
+                self._add_damage_popup(tank, dealt)
 
+        self._spawn_sparks(cx, cy, count=20)
         self.enter_phase("boom")
 
     def _finish_turn(self):
-        """Check for winner or swap turns and randomize wind."""
+        """Check for winner or swap turns and refill active tank movement fuel."""
         p1_alive = self.tanks[0].alive
         p2_alive = self.tanks[1].alive
         if not p1_alive or not p2_alive:
@@ -193,12 +245,24 @@ class GameState:
         self.turn = 1 - self.turn
         self.total_turns += 1
         self.active_tank.power = C.DEFAULT_POWER
-        self.wind = self.rng.randint(C.WIND_MIN, C.WIND_MAX)
+        self.active_tank.reset_turn_fuel()
         self.enter_phase("aim")
 
     def update(self, inp, dt=1.0):
         """Advance state machine by one frame based on InputState."""
-        if inp.restart and self.phase in ("aim", "over", "paused"):
+        self._tick += 1
+
+        # Update transient sparks and damage popups
+        for sp in self._sparks:
+            sp.step()
+        self._sparks = [sp for sp in self._sparks if sp.life > 0]
+
+        for pop in self._popups:
+            pop[1] -= 0.45
+            pop[4] -= 1
+        self._popups = [pop for pop in self._popups if pop[4] > 0]
+
+        if inp.restart:
             self.reset_match()
             return
 
@@ -207,8 +271,6 @@ class GameState:
             return
 
         if self.paused:
-            if inp.restart:
-                self.reset_match()
             return
 
         if self.phase == "menu":
@@ -218,6 +280,11 @@ class GameState:
 
         if self.phase == "aim":
             tank = self.active_tank
+            if inp.move_delta != 0.0:
+                tank.move(inp.move_delta, self.terrain)
+                if not tank.alive:
+                    self._finish_turn()
+                    return
             if inp.aim_delta != 0.0:
                 tank.adjust_angle(inp.aim_delta * C.ANGLE_STEP * dt)
             if inp.power_delta != 0:
@@ -235,15 +302,16 @@ class GameState:
             if self.projectile is None:
                 self._finish_turn()
                 return
+            kind = self.projectile.kind
             result = advance_projectile(
-                self.projectile, self.terrain, self.tanks, self.wind, dt=dt
+                self.projectile, self.terrain, self.tanks, wind=0, dt=dt
             )
             if result == "oob":
                 self.projectile = None
                 self._finish_turn()
             elif result is not None:
                 self.projectile = None
-                self._trigger_explosion(result[0], result[1])
+                self._trigger_explosion(result[0], result[1], kind=kind)
             return
 
         if self.phase == "boom":
@@ -270,45 +338,104 @@ class GameState:
                 self.reset_match()
 
     def draw(self, cv):
-        """Render dynamic gameplay entities (tanks, aim arc, projectile, boom) onto Canvas."""
+        """Render dynamic gameplay entities (tanks, short aim guide, trails, projectiles, boom)."""
         ox, oy = self._shake if self.phase == "boom" else (0, 0)
 
         for idx, tank in enumerate(self.tanks):
-            tank.draw(cv, ox=ox, oy=oy, is_active=(self.phase == "aim" and idx == self.turn))
-
-        if self.phase == "aim":
-            arc = predict_trajectory(self.active_tank, self.wind, steps=C.AIM_PREVIEW_STEPS)
-            for i in range(0, len(arc) - 1, 2):
-                x0, y0 = arc[i]
-                x1, y1 = arc[i + 1]
-                _draw_dotted_segment(cv, x0 + ox, y0 + oy, x1 + ox, y1 + oy, C.AIM)
-
-        elif self.phase == "flying" and self.projectile is not None and self.projectile.alive:
-            _draw_disc(
+            tank.draw(
                 cv,
-                int(round(self.projectile.x + ox)),
-                int(round(self.projectile.y + oy)),
-                2,
-                C.PROJECTILE_COLOR,
+                ox=ox,
+                oy=oy,
+                is_active=(self.phase == "aim" and idx == self.turn),
+                bob_tick=self._tick,
             )
 
+        # Short fading aim guide right ahead of muzzle
+        if self.phase == "aim":
+            arc = predict_trajectory(self.active_tank, wind=0, steps=C.AIM_PREVIEW_STEPS)
+            total = max(1, len(arc) - 1)
+            for idx, (ax, ay) in enumerate(arc):
+                if idx % 2 != 0:
+                    continue
+                if 0 <= ax < self.terrain.w and ay >= 0 and self.terrain.is_solid(ax, ay):
+                    break
+                fade = 1.0 - (idx / float(total)) * 0.72
+                alpha = int(235 * fade)
+                cv.blend_pixel(int(ax + ox), int(ay + oy), C.AIM, alpha)
+
+        # Flying projectile + fading smoke/ember trail
+        elif self.phase == "flying" and self.projectile is not None and self.projectile.alive:
+            trail = self.projectile.trail
+            tlen = max(1, len(trail))
+            for i, (tx, ty) in enumerate(trail):
+                frac = (i + 1) / float(tlen)
+                tcol = C.ROCKET_COLOR if self.projectile.kind == "rocket" else (240, 240, 245)
+                cv.blend_pixel(int(tx + ox), int(ty + oy), tcol, int(175 * frac))
+                if self.projectile.kind == "rocket" and i % 2 == 0:
+                    cv.blend_pixel(int(tx + ox), int(ty + oy + 1), C.BOOM_OUTER, int(110 * frac))
+
+            px = self.projectile.x + ox
+            py = self.projectile.y + oy
+            if self.projectile.kind == "rocket":
+                vx, vy = self.projectile.vx, self.projectile.vy
+                spd = math.hypot(vx, vy)
+                if spd > 1e-4:
+                    ux, uy = vx / spd, vy / spd
+                else:
+                    ux, uy = 1.0, 0.0
+                nx, ny = -uy, ux
+                tri = [
+                    (px + ux * 6.0, py + uy * 6.0),
+                    (px - ux * 4.0 + nx * 3.0, py - uy * 4.0 + ny * 3.0),
+                    (px - ux * 4.0 - nx * 3.0, py - uy * 4.0 - ny * 3.0),
+                ]
+                fill_polygon(cv, tri, C.ROCKET_COLOR)
+                cv.set_pixel(int(round(tri[0][0])), int(round(tri[0][1])), C.BOOM_CORE)
+            else:
+                disc_midpoint(
+                    cv,
+                    int(round(px)),
+                    int(round(py)),
+                    2,
+                    C.PROJECTILE_COLOR,
+                )
+
+        # Explosion / Laser FX
         elif self.phase == "boom" and self._boom_center is not None:
             if self._laser_beam is not None:
                 x0, y0, x1, y1 = self._laser_beam
-                line_bresenham(cv, x0 + ox, y0 + oy, x1 + ox, y1 + oy, C.LASER_COLOR)
-                _draw_circle(cv, x1 + ox, y1 + oy, 4, C.BOOM_CORE)
+                fade = 1.0 - (self._boom_timer / max(1, self._boom_max_frames))
+                if fade > 0.3:
+                    line_bresenham(cv, x0 + ox, y0 + oy - 1, x1 + ox, y1 + oy - 1, C.LASER_COLOR)
+                    line_bresenham(cv, x0 + ox, y0 + oy + 1, x1 + ox, y1 + oy + 1, C.LASER_COLOR)
+                line_bresenham(cv, x0 + ox, y0 + oy, x1 + ox, y1 + oy, C.LASER_CORE)
+                circle_midpoint(cv, x1 + ox, y1 + oy, max(2, int(6 * fade)), C.LASER_COLOR)
             else:
                 cx, cy = self._boom_center
                 t = self._boom_timer / max(1, self._boom_max_frames)
-                r1 = max(2, int(C.EXPLOSION_RADIUS * t))
-                r2 = max(1, int(C.EXPLOSION_RADIUS * 0.65 * t))
-                r3 = max(1, int(C.EXPLOSION_RADIUS * 0.35 * t))
-                _draw_circle(cv, cx + ox, cy + oy, r1, C.BOOM_OUTER)
-                _draw_circle(cv, cx + ox, cy + oy, r2, C.BOOM_MID)
-                _draw_circle(cv, cx + ox, cy + oy, r3, C.BOOM_CORE)
+                if self._boom_timer < 4:
+                    disc_midpoint(cv, cx + ox, cy + oy, max(4, int(self._boom_radius * 0.45)), C.BOOM_CORE)
+                r1 = max(2, int(self._boom_radius * t))
+                r2 = max(1, int(self._boom_radius * 0.68 * t))
+                r3 = max(1, int(self._boom_radius * 0.36 * t))
+                circle_midpoint(cv, cx + ox, cy + oy, r1, C.BOOM_OUTER)
+                circle_midpoint(cv, cx + ox, cy + oy, r2, C.BOOM_MID)
+                circle_midpoint(cv, cx + ox, cy + oy, r3, C.BOOM_CORE)
+
+        # Debris sparks rendered in any phase
+        for sp in self._sparks:
+            alpha = int(245 * (sp.life / float(sp.max_life)))
+            cv.blend_pixel(int(round(sp.x + ox)), int(round(sp.y + oy)), sp.color, alpha)
+
+    def popup_texts(self):
+        """Return floating damage numbers as Display text tuples."""
+        return [
+            (text, int(round(x)), int(round(y)), col, 10, "center")
+            for x, y, text, col, _life, _max in self._popups
+        ]
 
     def hud_texts(self):
-        """Return display text tuples for the current phase (unaffected by screen shake)."""
+        """Return fallback text tuples (used when running without Task 4 HUD)."""
         p1 = self.tanks[0]
         p2 = self.tanks[1]
         active = self.active_tank
@@ -316,19 +443,11 @@ class GameState:
         p1_col = C.P1 if self.turn == 0 else C.DIM
         p2_col = C.P2 if self.turn == 1 else C.DIM
 
-        if self.wind > 0:
-            wind_str = f"WIND +{self.wind} >"
-        elif self.wind < 0:
-            wind_str = f"< WIND {self.wind}"
-        else:
-            wind_str = "WIND 0"
-
         texts = [
             (f"P1 HP:{p1.hp}", 12, 10, p1_col, 10, "topleft"),
             (f"P2 HP:{p2.hp}", C.WIDTH - 12, 10, p2_col, 10, "topright"),
-            (wind_str, C.WIDTH // 2, 10, C.INK, 10, "midtop"),
             (
-                f"ANG {int(round(active.angle))}  POW {active.power}",
+                f"ANG {int(round(active.angle))}  POW {active.power}  FUEL {int(round(active.fuel))}",
                 12,
                 C.HEIGHT - 10,
                 C.INK,
@@ -337,30 +456,5 @@ class GameState:
             ),
             (active.weapon.upper(), C.WIDTH - 12, C.HEIGHT - 10, C.INK, 10, "bottomright"),
         ]
-
-        if self.phase == "menu":
-            texts.extend([
-                ("PEACEFUL WAR", C.WIDTH // 2, C.HEIGHT // 2 - 24, C.INK, 20, "center"),
-                ("PRESS ENTER OR SPACE TO PLAY", C.WIDTH // 2, C.HEIGHT // 2 + 8, C.P1, 12, "center"),
-            ])
-        elif self.paused:
-            texts.extend([
-                ("PAUSED", C.WIDTH // 2, C.HEIGHT // 2 - 14, C.INK, 18, "center"),
-                ("ESC: RESUME  R: RESTART", C.WIDTH // 2, C.HEIGHT // 2 + 12, C.DIM, 10, "center"),
-            ])
-        elif self.phase == "over":
-            win_label = f"PLAYER {self.winner + 1} WINS!"
-            win_col = C.P1 if self.winner == 0 else C.P2
-            texts.extend([
-                (win_label, C.WIDTH // 2, C.HEIGHT // 2 - 16, win_col, 18, "center"),
-                (
-                    f"TURNS: {self.total_turns}  -  PRESS R OR ENTER TO PLAY AGAIN",
-                    C.WIDTH // 2,
-                    C.HEIGHT // 2 + 12,
-                    C.INK,
-                    10,
-                    "center",
-                ),
-            ])
-
+        texts.extend(self.popup_texts())
         return texts

@@ -33,6 +33,19 @@ class TankTest(unittest.TestCase):
         self.assertEqual(t.hp, 0)
         self.assertFalse(t.alive)
 
+    def test_tank_tilts_on_sloped_terrain(self):
+        terrain = Terrain(C.WIDTH, C.HEIGHT, seed=7)
+        # Slope downward to the right around x=200
+        for dx in range(-10, 11):
+            terrain.set_flat(200 + dx, 200 + dx, 250 + dx)
+        t = Tank(x=200)
+        t.sync_to_terrain(terrain)
+        self.assertGreater(t.tilt, 20.0)
+        # Tilted turret pivot shifts right when sloping downward right
+        px, py = t.turret_pivot()
+        self.assertGreater(px, t.x)
+        self.assertGreater(py, t.y - C.TANK_TURRET_Y_OFFSET)
+
 
 class PhysicsTest(unittest.TestCase):
     def test_step_projectile_applies_gravity_and_wind(self):
@@ -85,7 +98,51 @@ class WeaponsAndGameStateTest(unittest.TestCase):
         self.assertGreater(t.angle, old_angle)
         self.assertEqual(t.power, old_power + 5)
         self.assertEqual(t.weapon, "laser")
-        self.assertEqual(next_weapon(t.weapon), "shell")
+        self.assertEqual(next_weapon(t.weapon), "rocket")
+        self.assertEqual(next_weapon("rocket"), "shell")
+
+    def test_flexible_360_aiming_and_movement_fuel(self):
+        self.state.enter_phase("aim")
+        t = self.state.active_tank
+        t.angle = 5.0
+        t.adjust_angle(-15.0)
+        self.assertAlmostEqual(t.angle, 350.0)
+        t.adjust_angle(20.0)
+        self.assertAlmostEqual(t.angle, 10.0)
+
+        start_x = t.x
+        start_fuel = t.fuel
+        self.state.update(InputState(move_delta=1.0))
+        self.assertGreater(t.x, start_x)
+        self.assertLess(t.fuel, start_fuel)
+        self.assertEqual(self.state.wind, 0)
+
+    def test_bezier_rocket_fires_and_explodes(self):
+        self.state.enter_phase("aim")
+        t = self.state.active_tank
+        t.weapon = "rocket"
+        t.power = 55
+        self.state.update(InputState(fire=True))
+        self.assertEqual(self.state.phase, "flying")
+        self.assertIsNotNone(self.state.projectile)
+        self.assertEqual(self.state.projectile.kind, "rocket")
+        self.assertGreater(len(self.state.projectile.bezier_path), 10)
+
+        for _ in range(300):
+            self.state.update(InputState())
+            if self.state.phase != "flying":
+                break
+        self.assertIn(self.state.phase, ("boom", "aim", "over"))
+
+    def test_laser_cut_collapses_floating_terrain_via_flood_fill(self):
+        # Build a steep column/mesa in the center and slice horizontally across its middle
+        self.terrain.set_flat(0, C.WIDTH - 1, 280)
+        self.terrain.set_flat(280, 340, 180)
+        # Slice straight across y=230 from x=260 to x=360
+        dropped = self.terrain.cut_laser_and_collapse(260, 230, 360, 230, radius=5)
+        self.assertGreater(dropped, 0)
+        # After collapse, the top of the mesa should have fallen downward (surface y increased > 180)
+        self.assertGreater(self.terrain.height_at(310), 185)
 
     def test_shell_fire_to_flying_to_boom_and_turn_swap(self):
         self.state.enter_phase("aim")
@@ -125,8 +182,7 @@ class WeaponsAndGameStateTest(unittest.TestCase):
 
         # Flatten terrain between p1 and p2 so laser has clear line of sight
         low_y = max(p1.y, p2.y) + 20
-        for x in range(min(p1.x, p2.x), max(p1.x, p2.x) + 1):
-            self.terrain.heights[x] = low_y
+        self.terrain.set_flat(min(p1.x, p2.x), max(p1.x, p2.x), low_y)
         self.state._sync_tanks()
         # Recompute aim angle after flattening
         px, py = p1.turret_pivot()
@@ -146,10 +202,14 @@ class WeaponsAndGameStateTest(unittest.TestCase):
         self.state.enter_phase("aim")
         self.state.tanks[0].hp = 15
         self.state.turn = 1
+        old_heights = list(self.terrain.heights)
+        old_seed = self.terrain.seed
         self.state.update(InputState(restart=True))
         self.assertEqual(self.state.phase, "aim")
         self.assertEqual(self.state.turn, 0)
         self.assertEqual(self.state.tanks[0].hp, C.TANK_START_HP)
+        self.assertNotEqual(self.terrain.seed, old_seed)
+        self.assertNotEqual(self.terrain.heights, old_heights)
 
     def test_draw_renders_on_canvas(self):
         cv = Canvas(C.WIDTH, C.HEIGHT)

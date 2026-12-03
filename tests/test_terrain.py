@@ -11,7 +11,7 @@ from algo.fill import (
     vertical_gradient,
 )
 from core.canvas import Canvas
-from world.terrain import Terrain
+from world.terrain import TERRAIN_STYLES, Terrain, terrain_style_for_seed
 
 
 class MockCanvas:
@@ -182,6 +182,10 @@ class TerrainTest(unittest.TestCase):
         t.render(cv)
         # Check that canvas buffer is not all black
         self.assertTrue(any(byte != 0 for byte in cv.buf))
+
+    def test_multiple_terrain_styles_reachable(self):
+        seen_styles = {terrain_style_for_seed(s) for s in range(1, 50)}
+        self.assertEqual(seen_styles, set(TERRAIN_STYLES))
 
 
 if __name__ == "__main__":

@@ -1,12 +1,11 @@
 """Display — the only file that talks to pygame's window.
 
 It does three things and nothing else:
-  1. owns the window (windowed or fullscreen, scaled with letterboxing),
+  1. owns the window (resizable windowed or fullscreen, aspect-preserving scale),
   2. shows a Canvas on it (nearest-neighbour upscale, crisp pixels),
-  3. draws text at display resolution, because we agreed a ready-made font
-     is acceptable for UI text only.
+  3. draws text and optional hi-res UI overlays at display resolution.
 
-Everything else on screen is still our own pixels from `core/canvas.py`.
+Everything in the game world is still our own pixels from `core/canvas.py`.
 """
 
 import pygame
@@ -20,33 +19,36 @@ class Display:
         self.h = height
         self.window_scale = scale
         self.fullscreen = False
-        self.scale = 1.0
-        self.dest = pygame.Rect(0, 0, width, height)
+        self.scale = float(scale)
+        self.dest = pygame.Rect(0, 0, width * scale, height * scale)
         self.screen = None
         self._scaled = None
         self._fonts = {}
+        self._last_screen_size = (0, 0)
         self._apply_mode()
 
     # --- window -----------------------------------------------------------
+    def _sync_layout(self):
+        """Recalculate aspect-preserving dest rect and scale for current window size."""
+        sw, sh = self.screen.get_size()
+        self._last_screen_size = (sw, sh)
+        fit = min(sw / self.w, sh / self.h) if sw > 0 and sh > 0 else 1.0
+        self.scale = max(0.25, fit)
+        dw = max(1, int(round(self.w * self.scale)))
+        dh = max(1, int(round(self.h * self.scale)))
+        self.dest = pygame.Rect((sw - dw) // 2, (sh - dh) // 2, dw, dh)
+        self._scaled = None
+        self._fonts.clear()
+
     def _apply_mode(self):
         if self.fullscreen:
             self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         else:
             self.screen = pygame.display.set_mode(
-                (self.w * self.window_scale, self.h * self.window_scale)
+                (self.w * self.window_scale, self.h * self.window_scale),
+                pygame.RESIZABLE,
             )
-
-        sw, sh = self.screen.get_size()
-        fit = min(sw / self.w, sh / self.h)
-        s = int(fit) if fit >= 1 else fit
-        if s <= 0:
-            s = 1
-        self.scale = s
-        dw = int(self.w * s)
-        dh = int(self.h * s)
-        self.dest = pygame.Rect((sw - dw) // 2, (sh - dh) // 2, dw, dh)
-        self._scaled = None
-        self._fonts.clear()
+        self._sync_layout()
         self.screen.fill((0, 0, 0))
 
     def toggle_fullscreen(self):
@@ -54,8 +56,14 @@ class Display:
         self._apply_mode()
 
     # --- frame ------------------------------------------------------------
-    def present(self, canvas, texts=()):
-        """Show the canvas, then the HUD text on top."""
+    def present(self, canvas, texts=(), overlay_fn=None):
+        """Show the canvas, optional hi-res overlay, then any text tuples on top."""
+        if self.screen.get_size() != self._last_screen_size:
+            self._sync_layout()
+
+        if self.dest.size != self.screen.get_size():
+            self.screen.fill((0, 0, 0))
+
         frame = pygame.image.frombuffer(canvas.buf, (canvas.w, canvas.h), "RGB")
         if self.dest.size == (canvas.w, canvas.h):
             self.screen.blit(frame, self.dest.topleft)
@@ -64,6 +72,9 @@ class Display:
                 self._scaled = pygame.Surface(self.dest.size).convert(frame)
             pygame.transform.scale(frame, self.dest.size, self._scaled)
             self.screen.blit(self._scaled, self.dest.topleft)
+
+        if overlay_fn is not None:
+            overlay_fn(self.screen, self.dest, self.scale)
 
         for item in texts:
             self._draw_text(*item)

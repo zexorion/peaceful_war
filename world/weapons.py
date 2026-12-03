@@ -1,12 +1,12 @@
-"""Weapons — firing shell projectiles and instant laser beams."""
+"""Weapons — Shell (ballistic crater), Laser (terrain cutter + flood-fill collapse), and Bezier Rocket."""
 
 import math
 
 import config as C
-from world.physics import Projectile, hits_tank
+from world.physics import Projectile, build_bezier_rocket_path, hits_tank
 
 
-WEAPONS = ("shell", "laser")
+WEAPONS = ("shell", "laser", "rocket")
 
 
 def next_weapon(current):
@@ -33,8 +33,26 @@ def _fire_shell(tank, state):
     )
 
 
+def _fire_rocket(tank, state):
+    """Spawn a guided rocket following a Chapter 4 quadratic Bezier curve."""
+    path = build_bezier_rocket_path(tank, steps=56)
+    mx, my = tank.muzzle()
+    start_x, start_y = (float(path[0][0]), float(path[0][1])) if path else (float(mx), float(my))
+    return Projectile(
+        x=start_x,
+        y=start_y,
+        vx=0.0,
+        vy=0.0,
+        kind="rocket",
+        alive=True,
+        owner=state.turn,
+        bezier_path=path[1:],
+        bezier_idx=0,
+    )
+
+
 def _fire_laser(tank, state):
-    """Trace an instant straight beam until terrain, enemy tank, or screen edge."""
+    """Slice a glowing laser beam across terrain & tanks, triggering flood-fill collapse."""
     mx, my = tank.muzzle()
     rad = math.radians(tank.angle)
     dx = math.cos(rad)
@@ -44,33 +62,41 @@ def _fire_laser(tank, state):
     y = float(my)
     terrain = state.terrain
     max_steps = terrain.w + terrain.h
-    hit_tank_idx = None
+    solid_pierced = 0
+    hit_tank_indices = []
+    seen_tanks = set()
 
-    for _ in range(max_steps):
+    for step in range(max_steps):
         x += dx
         y += dy
         if x < 0 or x >= terrain.w or y < 0 or y >= terrain.h:
             break
+
         if terrain.is_solid(x, y):
-            break
-        for idx, target in enumerate(state.tanks):
-            if idx != state.turn and hits_tank(x, y, target):
-                hit_tank_idx = idx
+            solid_pierced += 1
+            if solid_pierced > C.LASER_MAX_PIERCE_PX:
                 break
-        if hit_tank_idx is not None:
-            break
+
+        for idx, target in enumerate(state.tanks):
+            if idx == state.turn and step < 6:
+                continue
+            if idx not in seen_tanks and hits_tank(x, y, target):
+                seen_tanks.add(idx)
+                hit_tank_indices.append(idx)
 
     end_pt = (int(round(x)), int(round(y)))
     state.trigger_laser(
         start=(int(round(mx)), int(round(my))),
         end=end_pt,
-        hit_tank_idx=hit_tank_idx,
+        hit_tank_indices=hit_tank_indices,
     )
     return None
 
 
 def fire(kind, tank, state):
-    """Fire the requested weapon ('shell' or 'laser') from tank into state."""
+    """Fire the requested weapon ('shell', 'laser', or 'rocket') from tank into state."""
     if kind == "laser":
         return _fire_laser(tank, state)
+    if kind == "rocket":
+        return _fire_rocket(tank, state)
     return _fire_shell(tank, state)

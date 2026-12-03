@@ -9,6 +9,7 @@ class InputState:
 
     aim_delta: float = 0.0
     power_delta: int = 0
+    move_delta: float = 0.0
     fire: bool = False
     switch_weapon: bool = False
     confirm: bool = False
@@ -49,5 +50,9 @@ def read_input(events, pressed_keys, pygame_mod):
         state.power_delta += 1
     if pressed_keys[pygame_mod.K_DOWN]:
         state.power_delta -= 1
+    if pressed_keys[pygame_mod.K_a]:
+        state.move_delta -= 1.0
+    if pressed_keys[pygame_mod.K_d]:
+        state.move_delta += 1.0
 
     return state
