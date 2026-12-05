@@ -223,7 +223,6 @@ class HowToPlayScreen:
         f_title = self._get_font(pygame, "thunderman,fragilebombers,fraunces,montserrat", max(18, sc(22)), bold=False)
         f_item = self._get_font(pygame, "thunderman,fragilebombers,fraunces,montserrat", max(11, sc(11)), bold=False)
         f_key = self._get_font(pygame, "gabarito,rubik,inter", max(10, sc(9)), bold=True)
-        f_note = self._get_font(pygame, "gabarito,inter", max(10, sc(9)), bold=False)
         f_small = self._get_font(pygame, "alegreya,cormorant,gabarito,inter", max(10, sc(5.5)), bold=False)
 
         # 4. Header: Back hint on top-left, Title centered

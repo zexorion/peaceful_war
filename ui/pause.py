@@ -7,8 +7,6 @@ Provides:
     and fading gradient highlight).
 """
 
-import math
-
 from ui.theme import (
     FONT_TITLE,
     FONT_SMALL,

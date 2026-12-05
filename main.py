@@ -253,7 +253,7 @@ def main(argv):
                             pause_overlay.prev_option()
                         elif event.key == pygame.K_DOWN:
                             pause_overlay.next_option()
-                        elif event.key == pygame.K_r:
+                        elif event.key == pygame.K_r or getattr(event, "scancode", None) == pygame.KSCAN_R:
                             state.reset_match()
                             ui_mode = "MATCH"
                         elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
@@ -272,7 +272,7 @@ def main(argv):
                             game_over_screen.prev_option()
                         elif event.key == pygame.K_DOWN:
                             game_over_screen.next_option()
-                        elif event.key == pygame.K_r:
+                        elif event.key == pygame.K_r or getattr(event, "scancode", None) == pygame.KSCAN_R:
                             state.reset_match()
                             ui_mode = "MATCH"
                         elif event.key in (pygame.K_RETURN, pygame.K_SPACE):

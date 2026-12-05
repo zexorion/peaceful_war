@@ -5,7 +5,6 @@ Adheres to the 4px design grid and 640x360 internal resolution.
 """
 
 import config as C
-from algo.lines import line_bresenham
 
 # --- Typography scale --------------------------------------------------------
 FONT_SMALL = 10

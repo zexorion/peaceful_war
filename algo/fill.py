@@ -7,8 +7,6 @@ Provides filling and clipping algorithms:
   clip_line_cohen_sutherland(x0, y0, x1, y1, xmin, ymin, ...) # Cohen-Sutherland line clipping
 """
 
-from collections import deque
-
 
 def fill_polygon(cv, points, color):
     """General scan-line polygon fill algorithm using even-odd parity (Ch5).

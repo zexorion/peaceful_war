@@ -8,7 +8,6 @@ Task 2 + Gameplay Upgrades:
 """
 
 from collections import deque
-import math
 import random
 
 from algo.curves import hermite

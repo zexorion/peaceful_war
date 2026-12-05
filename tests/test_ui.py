@@ -5,7 +5,6 @@ from core.canvas import Canvas
 from ui.theme import (
     draw_box,
     draw_panel,
-    draw_horizontal_bar,
     HP_FULL,
     HP_MID,
     HP_LOW,

@@ -4,11 +4,9 @@ Compares line rendering (Direct vs DDA vs Bresenham) and circle algorithms
 alongside runtime benchmarks and pixel counts.
 """
 
-import time
 from algo.lines import line_bresenham
 from ui.theme import (
     FONT_TITLE,
-    FONT_MED,
     FONT_SMALL,
     TEXT_MAIN,
     TEXT_MUTED,
@@ -20,7 +18,6 @@ from ui.theme import (
     SURFACE_CARD,
     SURFACE_DARK,
     BORDER_MUTED,
-    BORDER_ACTIVE,
     draw_box,
     draw_panel,
 )
