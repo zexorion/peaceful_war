@@ -2,5 +2,5 @@
 __pycache__/
 *.py[cod]
 out/
-.agents/docs/
+.agents/
 .DS_Store
