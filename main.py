@@ -131,8 +131,6 @@ def _hud_data_from_state(state):
         "p2_hp": state.tanks[1].hp,
         "angle": active.angle,
         "power": active.power,
-        "fuel": active.fuel,
-        "max_fuel": C.TANK_MAX_FUEL,
         "weapon": active.weapon.upper(),
     }
 

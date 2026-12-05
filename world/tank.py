@@ -1,4 +1,4 @@
-"""Tank entity — slope-tilted chassis via Ch7 rotation, soft shadow, movement, fuel, and 360 aim."""
+"""Tank entity — slope-tilted chassis via Ch7 rotation, soft shadow, and 360 aim."""
 
 import math
 
@@ -30,16 +30,11 @@ class Tank:
         self.hp = int(hp)
         self.color = color
         self.weapon = weapon
-        self.fuel = C.TANK_MAX_FUEL
 
     @property
     def alive(self):
         """True while the tank still has positive hit points."""
         return self.hp > 0
-
-    def reset_turn_fuel(self):
-        """Refill movement fuel at the start of this tank's turn."""
-        self.fuel = C.TANK_MAX_FUEL
 
     def _compute_tilt(self, terrain):
         """Compute ground slope angle in degrees beneath the tank treads."""
@@ -73,29 +68,6 @@ class Tank:
 
         self.y = ny
         self.tilt = self._compute_tilt(terrain)
-
-    def move(self, dx, terrain):
-        """Move horizontally along terrain while fuel remains and slope is climbable."""
-        if not self.alive or self.fuel <= 0 or dx == 0:
-            return False
-
-        step = C.TANK_MOVE_SPEED * (1 if dx > 0 else -1)
-        nx = int(round(clamp(self.x + step, 16, terrain.w - 16)))
-        if nx == self.x:
-            return False
-
-        start_y = max(0, self.y - 8)
-        new_y = terrain.floor_below(nx, start_y) if hasattr(terrain, "floor_below") else terrain.height_at(nx)
-        if self.y - new_y > 8:
-            return False
-
-        self.x = nx
-        self.y = min(terrain.h, new_y)
-        if self.y >= terrain.h:
-            self.hp = 0
-        self.fuel = max(0, self.fuel - abs(step))
-        self.tilt = self._compute_tilt(terrain)
-        return True
 
     def turret_pivot(self):
         """Return (x, y) of the cannon pivot rotated with tank ground tilt."""

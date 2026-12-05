@@ -65,7 +65,6 @@ class HowToPlayScreen:
     """Explains game mechanics, controls, and turns."""
 
     CONTROLS = [
-        ("Move Tank  (Uses Fuel)", "A / D"),
         ("Aim Angle  (360°)", "Left / Right"),
         ("Launch Power  /  Menu", "Up / Down"),
         ("Fire Weapon", "Space"),
@@ -314,7 +313,6 @@ class HowToPlayScreen:
         draw_panel(cv, box_x, box_y, box_w, box_h, bg_color=SURFACE_CARD, border_color=BORDER_MUTED, alpha=225)
 
         controls = [
-            ("A / D", "Move Tank Horizontally (Uses Fuel)"),
             ("LEFT / RIGHT", "Adjust Aim Angle (0 to 360 degrees)"),
             ("UP / DOWN", "Adjust Launch Power (10 to 100%) / Menu"),
             ("SPACEBAR", "Fire Active Weapon"),

@@ -99,8 +99,6 @@ class HUD:
         p2_hp = state_data.get("p2_hp", 100)
         angle = state_data.get("angle", 45.0)
         power = state_data.get("power", 55)
-        fuel = state_data.get("fuel", 48)
-        max_fuel = max(1, state_data.get("max_fuel", 48))
         weapon = state_data.get("weapon", "SHELL")
 
         f_name = self._get_font(pygame, "thunderman,fragilebombers,fraunces,montserrat", max(10, sc(9.5)), bold=False)
@@ -166,17 +164,16 @@ class HUD:
         )
 
         # ---------------------------------------------------------------------
-        # 3. Bottom-Left: Combined Compact Pill (Angle · Power · Fuel)
+        # 3. Bottom-Left: Combined Compact Pill (Angle · Power)
         # ---------------------------------------------------------------------
         bot_y = dest.bottom - sc(30)
-        ctrl_rect = pygame.Rect(sx(12), bot_y, sc(198), sc(20))
+        ctrl_rect = pygame.Rect(sx(12), bot_y, sc(126), sc(20))
         self._draw_glass_pill(pygame, screen, ctrl_rect, rad, bg_alpha=128)
 
         ang_lbl = self._render_shadowed(pygame, f_small, "ANG", (188, 194, 208))
         ang_val = self._render_shadowed(pygame, f_val, f"{int(round(angle))}°", gold_col)
         pow_lbl = self._render_shadowed(pygame, f_small, "POW", (188, 194, 208))
         pow_val = self._render_shadowed(pygame, f_val, f"{int(power)}%", gold_col)
-        fuel_lbl = self._render_shadowed(pygame, f_small, "FUEL", (188, 194, 208))
 
         cy = ctrl_rect.centery
         x_cur = ctrl_rect.x + sc(9)
@@ -188,12 +185,6 @@ class HUD:
         screen.blit(pow_lbl, (x_cur, cy - pow_lbl.get_height() // 2))
         x_cur += pow_lbl.get_width() + sc(4)
         screen.blit(pow_val, (x_cur, cy - pow_val.get_height() // 2))
-        x_cur += sc(32)
-
-        screen.blit(fuel_lbl, (x_cur, cy - fuel_lbl.get_height() // 2))
-        x_cur += fuel_lbl.get_width() + sc(5)
-        f_bar = pygame.Rect(x_cur, cy - sc(2), ctrl_rect.right - x_cur - sc(9), sc(4))
-        self._draw_bar(pygame, screen, f_bar, fuel / float(max_fuel), (108, 224, 152), sc(2))
 
         # ---------------------------------------------------------------------
         # 4. Bottom-Right: Compact Borderless Weapon Pill

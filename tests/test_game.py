@@ -101,7 +101,7 @@ class WeaponsAndGameStateTest(unittest.TestCase):
         self.assertEqual(next_weapon(t.weapon), "rocket")
         self.assertEqual(next_weapon("rocket"), "shell")
 
-    def test_flexible_360_aiming_and_movement_fuel(self):
+    def test_flexible_360_aiming(self):
         self.state.enter_phase("aim")
         t = self.state.active_tank
         t.angle = 5.0
@@ -109,12 +109,6 @@ class WeaponsAndGameStateTest(unittest.TestCase):
         self.assertAlmostEqual(t.angle, 350.0)
         t.adjust_angle(20.0)
         self.assertAlmostEqual(t.angle, 10.0)
-
-        start_x = t.x
-        start_fuel = t.fuel
-        self.state.update(InputState(move_delta=1.0))
-        self.assertGreater(t.x, start_x)
-        self.assertLess(t.fuel, start_fuel)
         self.assertEqual(self.state.wind, 0)
 
     def test_bezier_rocket_fires_and_explodes(self):

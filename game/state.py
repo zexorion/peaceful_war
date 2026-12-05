@@ -229,7 +229,7 @@ class GameState:
         self.enter_phase("boom")
 
     def _finish_turn(self):
-        """Check for winner or swap turns and refill active tank movement fuel."""
+        """Check for winner or swap turns."""
         p1_alive = self.tanks[0].alive
         p2_alive = self.tanks[1].alive
         if not p1_alive or not p2_alive:
@@ -245,7 +245,6 @@ class GameState:
         self.turn = 1 - self.turn
         self.total_turns += 1
         self.active_tank.power = C.DEFAULT_POWER
-        self.active_tank.reset_turn_fuel()
         self.enter_phase("aim")
 
     def update(self, inp, dt=1.0):
@@ -280,11 +279,6 @@ class GameState:
 
         if self.phase == "aim":
             tank = self.active_tank
-            if inp.move_delta != 0.0:
-                tank.move(inp.move_delta, self.terrain)
-                if not tank.alive:
-                    self._finish_turn()
-                    return
             if inp.aim_delta != 0.0:
                 tank.adjust_angle(inp.aim_delta * C.ANGLE_STEP * dt)
             if inp.power_delta != 0:
@@ -447,7 +441,7 @@ class GameState:
             (f"P1 HP:{p1.hp}", 12, 10, p1_col, 10, "topleft"),
             (f"P2 HP:{p2.hp}", C.WIDTH - 12, 10, p2_col, 10, "topright"),
             (
-                f"ANG {int(round(active.angle))}  POW {active.power}  FUEL {int(round(active.fuel))}",
+                f"ANG {int(round(active.angle))}  POW {active.power}",
                 12,
                 C.HEIGHT - 10,
                 C.INK,
